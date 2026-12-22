@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>GeoWatch frame studio</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;1,700;1,800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+main{max-width:none}.studio{display:grid;grid-template-columns:270px minmax(0,1fr) 320px;gap:14px;flex:1;min-height:640px}.list{overflow:auto;max-height:78dvh;padding:10px;display:grid;gap:6px;align-content:start}.list button{display:grid;grid-template-columns:76px 1fr;gap:10px;align-items:center;text-align:left;border:2px solid transparent;background:none;border-radius:5px;padding:4px;line-height:1.2;font-weight:600}.list button:hover{background:var(--sunk)}.list [aria-pressed=true]{border-color:var(--accent)}.list img{width:76px;height:46px;object-fit:cover;border-radius:3px;background:var(--sunk)}
+.work{display:grid;grid-template-rows:minmax(180px,34dvh) minmax(300px,1fr);gap:14px}.shot{background:#0d131b;border-radius:6px;overflow:hidden;display:grid;place-content:center;color:#fff}.shot img{max-width:100%;max-height:34dvh;display:block}.work .mapview{height:100%}
+.form{display:grid;gap:14px;align-content:start}.form label{display:grid;gap:5px;margin:0}select,textarea{font:inherit;color:inherit;background:var(--sunk);border:1px solid var(--line);border-radius:4px;padding:9px;width:100%}.bar{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:4px 0 16px}.bar p{color:var(--dim);max-width:70ch}@media(max-width:1000px){.studio{grid-template-columns:1fr}.list{max-height:260px}}
+</style></head>
+<body><header id="top"><a class="brand" href="./" style="text-decoration:none;color:inherit"><img src="assets/logo.svg" alt="" width="32" height="40"><span>Geo<b>Watch</b></span></a><nav><a class="link" href="./">Back to the game</a><button type="button" class="link" data-theme-toggle></button></nav></header>
+<main><div class="bar"><h2>Frame studio</h2><p>Add your own screenshots and set where each was taken. Work is kept in this browser until you download it.</p></div>
+<div class="bar"><button class="btn primary" id="add"><span>Add screenshots</span></button><input type="file" id="files" accept="image/*" multiple hidden><button class="btn quiet" id="addmap"><span>Add a map</span></button><button class="btn" id="save"><span>Download frames.json</span></button><button class="btn" id="savemaps" hidden><span>Download maps.json</span></button><button class="link" id="reset">Discard my changes</button></div>
+<div class="studio"><div class="panel list" id="list"></div><div class="work"><div class="shot" id="shot">Pick a frame, or add screenshots.</div><div id="map"></div></div><div class="panel form" id="form"></div></div></main>
+<dialog id="mapdlg"><form method="dialog" id="mapform" class="form"><h2>Add a map</h2><p>You need a top-down image of it: a web address, or a file you put in the <b>frames</b> folder.</p><label>Map name<input name="name" required></label><label>Game mode<select name="mode"></select></label><label>Location<input name="place" required placeholder="Paris, France"></label><label>Top-down image<input name="image" required placeholder="https://… or frames/my-map.jpg"></label><div class="row"><button class="btn primary" value="ok"><span>Add map</span></button><button class="btn quiet" value="no" formnovalidate><span>Cancel</span></button></div></form></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module">
+import { loadData, MAPS, FRAMES, MODES, overview, frameSrc, safeUrl } from './js/data.js';
+import { MapView } from './js/mapview.js';
+import { $, el, store, setupTheme, toast } from './js/ui.js';
+setupTheme(); await loadData();
+let draft = store.get('studio', null) ?? { frames: structuredClone(FRAMES), maps: structuredClone(MAPS) }, cur = null; const blobs = new Map();
+const src = (f, w) => blobs.get(f.id) || safeUrl(frameSrc(f.src, w)), mapOf = f => draft.maps.find(m => m.id === f.map), slug = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '');
+const mv = new MapView($('#map'), { onPin(x, y) { if (!cur) return; cur.pins = [[+x.toFixed(4), +y.toFixed(4)]]; keep(); pins(); list(); } });
+const keep = () => { store.set('studio', draft); $('#savemaps').hidden = JSON.stringify(draft.maps) === JSON.stringify(MAPS); };
+function pins() { mv.set(cur ? cur.pins.flatMap(p => [{ x: p[0], y: p[1], r: Math.max(cur.r, .005), el: el('span.zone') }, { x: p[0], y: p[1], el: el('span.flag', {}, el('b', {}, 'Here')) }]) : []); }
+mv.img.addEventListener('load', pins);
+function list() { $('#list').replaceChildren(...[...draft.frames].sort((a, b) => (a.pins.length > 0) - (b.pins.length > 0)).map(f => el('button', { type: 'button', 'aria-pressed': String(f === cur), onclick: () => open(f) }, el('img', { src: src(f, 200), alt: '', loading: 'lazy' }), el('span', {}, mapOf(f)?.name || 'No map', el('small', { style: 'display:block' }, f.pins.length ? f.id : 'Needs a pin'))))); }
+function open(f) { cur = f; $('#shot').replaceChildren(el('img', { src: src(f, 1200), alt: '' })); const m = mapOf(f); if (m) mv.setImage(overview(m), m.name); form(); list(); }
+function form() {
+  const f = cur; if (!f) return $('#form').replaceChildren(el('p', {}, 'Each frame needs a map and a pin. Click the map to move the pin.'));
+  const size = el('output', {}, `${Math.round(f.r * 100)}% of the map`);
+  $('#form').replaceChildren(...[el('label', {}, 'Map', el('select', { onchange: e => { f.map = e.target.value; f.pins = []; keep(); open(f); } }, draft.maps.map(m => el('option', { value: m.id, selected: m.id === f.map }, m.name)))),
+    el('label', {}, 'Full-score zone: ', size, el('input', { type: 'range', min: 0, max: 35, value: f.r * 100, oninput: e => { f.r = e.target.value / 100; size.textContent = `${e.target.value}% of the map`; keep(); pins(); } })),
+    el('label', {}, 'Image', el('input', { value: f.src, onchange: e => { const u = e.target.value.trim(); if (!safeUrl(u)) return toast('Use an https address or a path that starts with frames/'); f.src = u; blobs.delete(f.id); keep(); open(f); } })),
+    f.src.startsWith('frames/') ? el('p', {}, `Put this image in your repository as ${f.src}.`) : null,
+    el('button.link', { type: 'button', style: 'justify-self:start', onclick: () => { draft.frames = draft.frames.filter(x => x !== f); cur = null; $('#shot').textContent = 'Frame removed.'; keep(); form(); list(); pins(); } }, 'Remove this frame')].filter(Boolean));
+}
+const download = (name, rows) => { const a = el('a', { href: URL.createObjectURL(new Blob(['[\n' + rows.map(r => JSON.stringify(r)).join(',\n') + '\n]\n'], { type: 'application/json' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+$('#add').onclick = () => $('#files').click();
+$('#files').onchange = e => { let last; for (const file of e.target.files) { const name = slug(file.name); let id = name.replace(/\.[^.]+$/, ''); while (draft.frames.some(f => f.id === id)) id += '-2'; last = { id, map: cur?.map || draft.maps[0].id, src: 'frames/' + name, pins: [], r: .04, credit: '' }; blobs.set(id, URL.createObjectURL(file)); draft.frames.push(last); } e.target.value = ''; if (last) { keep(); open(last); toast('Now choose the map and click where it was taken.'); } };
+$('#save').onclick = () => { const ok = draft.frames.filter(f => f.pins.length), n = draft.frames.length - ok.length; download('frames.json', ok); toast(`Put it in the data folder of your repository.${n ? ` ${n} without a pin left out.` : ''}`); };
+$('#savemaps').onclick = () => { download('maps.json', draft.maps); toast('Put it in the data folder of your repository.'); };
+$('#reset').onclick = () => { if (confirm('Discard everything you changed in the studio?')) { localStorage.removeItem('gw-studio'); location.reload(); } };
+$('#mapform').elements.mode.append(...MODES.map(m => el('option', {}, m))); $('#addmap').onclick = () => $('#mapdlg').showModal();
+$('#mapform').onsubmit = async e => {
+  if (e.submitter.value !== 'ok') return; e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)), id = slug(d.name);
+  if (!safeUrl(d.image)) return toast('Use an https address or a path that starts with frames/'); if (!id || draft.maps.some(m => m.id === id)) return toast('A map with that name is already there.');
+  const im = new Image; im.src = d.image; try { await im.decode(); } catch { return toast('That image did not load.'); }
+  draft.maps.push({ id, name: d.name, mode: d.mode, place: d.place, image: d.image, aspect: +(im.naturalWidth / im.naturalHeight).toFixed(3) }); keep(); form(); $('#mapdlg').close(); toast(`${d.name} added. Now add screenshots for it.`);
+};
+keep(); form(); list();
+</script></body></html>

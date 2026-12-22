@@ -1,0 +1,22 @@
+[
+{"id": "blizzard-world", "name": "Blizzard World", "mode": "Hybrid", "place": "Irvine, USA", "drive": "12LfcRpyjUS7NV3KNQcxbluYTtX7GPMk-"},
+{"id": "busan", "name": "Busan", "mode": "Control", "place": "South Korea", "drive": "18BIEqEC5KtXscBPpm_XakGXzENJiClnZ", "aspect": 2},
+{"id": "dorado", "name": "Dorado", "mode": "Escort", "place": "Mexico", "drive": "1flxWL0plP_-2jy0-UrM9sEeBDGOWToxF"},
+{"id": "eichenwalde", "name": "Eichenwalde", "mode": "Hybrid", "place": "Germany", "drive": "1d7FuLNZ-SOnTfsWcYsQQTK0oGuX5xiHf"},
+{"id": "hanamura", "name": "Hanamura", "mode": "Assault", "place": "Japan", "drive": "1zJIoWE6tqyuOXEwAfqQK4O23sCYBlz9s"},
+{"id": "hollywood", "name": "Hollywood", "mode": "Hybrid", "place": "Los Angeles, USA", "drive": "1nGxoje9NBkVIfTQanHNVG22sOnbPxhpE"},
+{"id": "horizon", "name": "Horizon Lunar Colony", "mode": "Assault", "place": "The Moon", "drive": "1kqsn1XgrvwIla5R0ejQ_S53z1jJ-yUd1"},
+{"id": "ilios", "name": "Ilios", "mode": "Control", "place": "Greece", "drive": "1BBLG8y0GGxCLEW0FK0nopZ2ISXpPIHmk", "aspect": 2},
+{"id": "junkertown", "name": "Junkertown", "mode": "Escort", "place": "Australia", "drive": "1tECichGmNZqEq7qNhZ2Wz21fCajRbUEo"},
+{"id": "kings-row", "name": "King's Row", "mode": "Hybrid", "place": "London, UK", "drive": "10If1ecmAW3c0CUpDaefyMwwgYWmsOp7d"},
+{"id": "lijiang-tower", "name": "Lijiang Tower", "mode": "Control", "place": "China", "drive": "1fRXx6WFYdIieW8Ymfqbbj0MjhZwrFaOB", "aspect": 2},
+{"id": "nepal", "name": "Nepal", "mode": "Control", "place": "Nepal", "drive": "1DFXQmC1CAu-s-6SkpRqPY23P-x-Vj4Tg", "aspect": 2},
+{"id": "numbani", "name": "Numbani", "mode": "Hybrid", "place": "Numbani, Africa", "drive": "1iJYEVKqr1HwEXzfenplLIcHsedDpkGPV"},
+{"id": "oasis", "name": "Oasis", "mode": "Control", "place": "Iraq", "drive": "1si5G9Xtt-hfMG_QZpMMXBcnmUa4VBVXz", "aspect": 2},
+{"id": "paris", "name": "Paris", "mode": "Assault", "place": "France", "drive": "1DWQcIHTv_6NgSs-xnm7m3dqRgiZIUE-g"},
+{"id": "rialto", "name": "Rialto", "mode": "Escort", "place": "Venice, Italy", "drive": "1jrEJXl70oDUNqS1UGhlDJ4RfEVCq1dJ9"},
+{"id": "route-66", "name": "Route 66", "mode": "Escort", "place": "American Southwest", "drive": "15HPRFGowqsQm_eJ_uEqPz-GW-OWvNuWo"},
+{"id": "temple-of-anubis", "name": "Temple of Anubis", "mode": "Assault", "place": "Giza, Egypt", "drive": "10LJ9GJRBbQePyCm46hr45jYl3iXcLaTx"},
+{"id": "volskaya", "name": "Volskaya Industries", "mode": "Assault", "place": "St. Petersburg, Russia", "drive": "1ivL5PpWZUXksd1UPTNdMFeyhGq5Rae_o"},
+{"id": "gibraltar", "name": "Watchpoint: Gibraltar", "mode": "Escort", "place": "Gibraltar", "drive": "1jo6V3YjmLjF32wEmtx9V00IuOuqnm1zA"}
+]

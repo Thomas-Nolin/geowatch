@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>GeoWatch: guess the Overwatch map</title>
+<meta name="description" content="Look at a frame from an Overwatch map, name the map and pin the spot. Up to four players.">
+<meta property="og:title" content="GeoWatch">
+<meta property="og:description" content="Name the Overwatch map, pin the spot. Up to four players.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<script>(()=>{let t=null;try{t=JSON.parse(localStorage.getItem('gw-theme'))}catch{}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')})()</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;1,700;1,800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script defer src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js" integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<svg id="contours" aria-hidden="true"></svg>
+<header id="top">
+  <button type="button" class="brand" id="brand" aria-label="GeoWatch home"><img src="assets/logo.svg" alt="" width="32" height="40"><span>Geo<b>Watch</b></span></button>
+  <nav><button type="button" class="link" id="help">How to play</button><button type="button" class="link" id="sound"></button><button type="button" class="link" data-theme-toggle></button></nav>
+</header>
+<main id="app"><p class="boot">Loading maps…</p></main>
+<div id="link" role="status" hidden>Connection lost. Reconnecting…</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="howto">
+  <h2>How to play</h2>
+  <ol>
+    <li><b>Read the frame.</b> It is either a street view from inside a map or a drone shot from directly above.</li>
+    <li><b>Name the map.</b> The right map is worth 1,000 points.</li>
+    <li><b>Pin the spot.</b> For a street view, pin where the picture was taken. For a drone shot, pin the circle in the middle. The exact spot adds 4,000 more. The further away you are, the less you get.</li>
+    <li><b>Lock in</b> before the clock runs out. A pin you forgot to lock still counts.</li>
+  </ol>
+  <p>Scroll or pinch to zoom the map, drag to move it, click to pin. With the map focused, the arrow keys move your pin and Enter locks it.</p>
+  <form method="dialog"><button class="btn primary"><span>Got it</span></button></form>
+</dialog>
+<noscript>GeoWatch needs JavaScript.</noscript>
+</body>
+</html>
