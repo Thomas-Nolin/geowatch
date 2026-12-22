@@ -1,6 +1,6 @@
 // The match engine. Only the host runs it. It has no DOM and no networking:
 // it takes player messages in and calls onChange() whenever the state moves on.
-import { MAPS, FRAMES, SPOTS, mapById, crop, frameSrc } from './data.js';
+import { MAPS, FRAMES, SPOTS, mapById, crop, canCrop, frameSrc } from './data.js';
 import { cleanAvatar } from './avatar.js';
 
 export const MAX_PLAYERS = 4;
@@ -12,7 +12,7 @@ export const TIERS = [
   { id: 'grandmaster', name: 'Grandmaster', blurb: 'A sliver, in greyscale. It vanishes after 6 seconds.', zoom: 3.5, crop: .115, turn: 1, grey: true, peek: 6 },
   { id: 'climb', name: 'The climb', blurb: 'Starts in Bronze and ends in Grandmaster.' },
 ];
-export const DEFAULTS = { rounds: 5, time: 60, tier: 'gold', frames: 'mixed', maps: null, speed: false, rush: true };
+export const DEFAULTS = { rounds: 5, time: 60, tier: 'gold', frames: 'mixed', maps: null, naming: true, speed: false, rush: true };
 export const LIMITS = { rounds: [3, 5, 8, 10, 15], time: [15, 30, 45, 60, 90, 120], frames: ['mixed', 'street', 'drone'] };
 
 const rnd = n => Math.floor(Math.random() * n);
@@ -24,7 +24,7 @@ export function cleanSettings(s, old = DEFAULTS) {
   const o = { ...old };
   for (const k of ['rounds', 'time', 'frames']) if (LIMITS[k].includes(s?.[k])) o[k] = s[k];
   if (TIERS.some(t => t.id === s?.tier)) o.tier = s.tier;
-  for (const k of ['speed', 'rush']) if (typeof s?.[k] === 'boolean') o[k] = s[k];
+  for (const k of ['naming', 'speed', 'rush']) if (typeof s?.[k] === 'boolean') o[k] = s[k];
   if (Array.isArray(s?.maps)) { const l = s.maps.filter(id => mapById(id)); if (l.length) o.maps = l.length === MAPS.length ? null : l; }
   if (s?.maps === null) o.maps = null;
   return o;
@@ -33,8 +33,8 @@ export function cleanSettings(s, old = DEFAULTS) {
 /** Which maps can produce a frame with these settings. */
 export function available(settings) {
   const pool = new Set(settings.maps ?? MAPS.map(m => m.id));
-  const street = settings.frames === 'drone' ? [] : FRAMES.filter(f => pool.has(f.map));
-  const drone = settings.frames === 'street' ? [] : [...pool].filter(id => mapById(id).drive && SPOTS[id]?.length);
+  const street = settings.frames === 'drone' ? [] : FRAMES.filter(f => pool.has(f.map) && (settings.naming || !f.nopin));
+  const drone = settings.frames === 'street' ? [] : [...pool].filter(id => canCrop(mapById(id)) && SPOTS[id]?.length);
   return { street, drone, rounds: drone.length ? Infinity : street.length };
 }
 
@@ -43,7 +43,7 @@ export function distance(map, guess, pins, r) {
   const ax = Math.max(1, map.aspect || 1), ay = Math.max(1, 1 / (map.aspect || 1));
   return Math.max(0, Math.min(...pins.map(p => Math.hypot((guess.x - p[0]) * ax, (guess.y - p[1]) * ay))) - r);
 }
-export const MAP_POINTS = 1000, PIN_POINTS = 4000, SPEED_POINTS = 500;
+export const MAP_POINTS = 1000, PIN_POINTS = 4000, NAME_POINTS = 2500, SPEED_POINTS = 500;
 export const pinPoints = d => Math.round(PIN_POINTS * Math.exp(-d / .17));
 
 export class Game {
@@ -127,14 +127,14 @@ export class Game {
     if (this.phase !== 'playing') return;
     this.clear(); const c = this.deck[this.n - 1], map = mapById(c.map);
     const results = this.players.map(p => {
-      const g = p.guess, hit = g?.map === c.map, pinned = hit && g.x != null;
+      const g = p.guess, hit = g?.map === c.map, pinned = hit && !c.nopin && g.x != null;
       const d = pinned ? distance(map, g, c.pins, c.r) : null;
-      const r = { id: p.id, map: g?.map ?? null, x: g?.x ?? null, y: g?.y ?? null, d, base: hit ? MAP_POINTS : 0, pin: pinned ? pinPoints(d) : 0, speed: 0 };
-      if (this.settings.speed && r.pin > 1000) r.speed = Math.round(SPEED_POINTS * clamp(g.left / (this.settings.time * 1000), 0, 1));
+      const r = { id: p.id, map: g?.map ?? null, x: g?.x ?? null, y: g?.y ?? null, d, base: !hit ? 0 : c.nopin ? NAME_POINTS : MAP_POINTS, pin: pinned ? pinPoints(d) : 0, speed: 0 };
+      if (this.settings.speed && (c.nopin ? hit : r.pin > 1000)) r.speed = Math.round(SPEED_POINTS * clamp(g.left / (this.settings.time * 1000), 0, 1));
       r.total = r.base + r.pin + r.speed; p.score += r.total; return r;
     });
-    this.result = { map: c.map, pins: c.pins, r: c.r, full: c.full, kind: c.kind, results };
-    this.history.push({ map: c.map, scores: Object.fromEntries(results.map(r => [r.id, r.total])) });
+    this.result = { map: c.map, pins: c.pins, r: c.r, full: c.full, kind: c.kind, nopin: !!c.nopin, results };
+    this.history.push({ map: c.map, max: (c.nopin ? NAME_POINTS : MAP_POINTS + PIN_POINTS) + (this.settings.speed ? SPEED_POINTS : 0), scores: Object.fromEntries(results.map(r => [r.id, r.total])) });
     this.phase = 'reveal'; this.endsAt = Date.now() + 20000;
     this.after(20000, () => this.next()); this.onChange();
   }
@@ -160,16 +160,16 @@ export class Game {
   hint(m, t) { return t.hint === 2 ? `${m.mode} · ${m.place}` : t.hint === 1 ? m.mode : ''; }
   streetCard(f, t) {
     const m = mapById(f.map), pick = () => +(.25 + Math.random() * .5).toFixed(3);
-    return { map: f.map, kind: 'street', pins: f.pins, r: f.r, full: frameSrc(f.src, 1000), tier: t.id,
-      view: { kind: 'street', url: frameSrc(f.src, t.zoom > 1.5 ? 2400 : 1600), zoom: t.zoom, ox: pick(), oy: pick(), rot: 0, grey: !!t.grey, peek: t.peek || 0, hint: this.hint(m, t), credit: f.credit || '' } };
+    return { map: f.map, kind: 'street', pins: f.pins, r: f.r, nopin: !!f.nopin, full: frameSrc(f.src, f.nopin ? 1600 : 1000), tier: t.id,
+      view: { kind: 'street', nopin: !!f.nopin, url: frameSrc(f.src, t.zoom > 1.5 ? 2400 : 1600), zoom: t.zoom, ox: pick(), oy: pick(), rot: 0, grey: !!t.grey, peek: t.peek || 0, hint: this.hint(m, t), credit: f.credit || '' } };
   }
   droneCard(id, t) {
     const m = mapById(id), list = SPOTS[id], s = list[rnd(list.length)], ax = Math.max(1, m.aspect || 1), ay = Math.max(1, 1 / (m.aspect || 1));
-    const w = t.crop / ax / 2, h = t.crop / ay / 2;
+    const k = m.drive ? 1 : 1.5, w = t.crop * k / ax / 2, h = t.crop * k / ay / 2;   // wiki overheads have fewer pixels, so crop wider
     const x = clamp(s[0] / 1000, w, 1 - w), y = clamp(s[1] / 1000, h, 1 - h);
     const rect = [x - w, y - h, x + w, y + h];
     return { map: id, kind: 'drone', pins: [[x, y]], r: .02, full: crop(m, rect, 700), tier: t.id,
-      view: { kind: 'drone', url: crop(m, rect, 1400), zoom: 1, ox: .5, oy: .5, rot: !t.turn ? 0 : t.turn === 90 ? rnd(4) * 90 : rnd(360), grey: !!t.grey, peek: t.peek || 0, hint: this.hint(m, t), credit: 'StatBanana' } };
+      view: { kind: 'drone', url: crop(m, rect, 1400), zoom: 1, ox: .5, oy: .5, rot: !t.turn ? 0 : t.turn === 90 ? rnd(4) * 90 : rnd(360), grey: !!t.grey, peek: t.peek || 0, hint: this.hint(m, t), credit: m.drive ? 'StatBanana' : 'Overwatch Wiki' } };
   }
 
   /** What everyone is allowed to see right now. The answer is only included after the round. */

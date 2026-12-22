@@ -1,4 +1,4 @@
-import { loadData, MAPS, FRAMES, mapById, overview, safeUrl } from './data.js';
+import { loadData, MAPS, FRAMES, mapById, overview, hasOverview, safeUrl } from './data.js';
 import { TIERS, LIMITS, MAX_PLAYERS, available } from './game.js';
 import { host, join, cleanCode, CODE_LENGTH } from './net.js';
 import { avatarSvg, randomAvatar, cleanAvatar, PARTS, COLOURS } from './avatar.js';
@@ -7,7 +7,7 @@ import { $, el, store, setupTheme, toast, sound, soundOn, contours } from './ui.
 
 const app = $('#app'), SEATS = ['#f08a12', '#2b8fe6', '#17a673', '#d94f9b'];
 const CREDIT = () => el('footer.credits', {},
-  el('p', {}, 'Overhead maps courtesy of ', el('a', { href: 'https://overwatch.statbanana.com/images', target: '_blank', rel: 'noopener' }, 'statbanana.com'), '. Street frames from the ', el('a', { href: 'https://overwatch.fandom.com', target: '_blank', rel: 'noopener' }, 'Overwatch Wiki'), ' and OverFast API.'),
+  el('p', {}, 'Overhead maps courtesy of ', el('a', { href: 'https://overwatch.statbanana.com/images', target: '_blank', rel: 'noopener' }, 'statbanana.com'), '. Street frames and some overheads from the ', el('a', { href: 'https://overwatch.fandom.com', target: '_blank', rel: 'noopener' }, 'Overwatch Wiki'), ' and OverFast API.'),
   el('p', {}, 'A free fan project. Not affiliated with or endorsed by Blizzard Entertainment. Overwatch and its imagery belong to Blizzard. ', el('a', { href: 'studio.html' }, 'Open the frame studio')));
 
 const profile = { name: store.get('name', ''), avatar: cleanAvatar(store.get('avatar', null) ?? randomAvatar()) };
@@ -15,6 +15,7 @@ let session = null, S = null, me = null, shown = '', view = null, busy = false, 
 const mine = () => S?.players.find(p => p.id === me);
 const face = (p, cls = '') => el('span.face' + (cls ? '.' + cls : ''), { html: avatarSvg(p.avatar), style: `--seat:${SEATS[p.seat] || SEATS[0]}` });
 const btn = (label, cls, onclick, props = {}) => el('button.btn' + cls, { type: 'button', onclick, ...props }, el('span', {}, label));
+const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const saveProfile = () => { store.set('name', profile.name); store.set('avatar', profile.avatar); session?.send({ t: 'profile', name: profile.name || 'Agent', avatar: profile.avatar }); };
 
@@ -127,6 +128,7 @@ function settingsPanel() {
         el('fieldset.tiers', { disabled: !can }, el('legend', {}, 'Difficulty'), TIERS.map((t, i) => el('button', { type: 'button', 'aria-pressed': String(S.settings.tier === t.id), onclick: () => set({ tier: t.id }) }, el('span.pips', { 'aria-hidden': 'true', html: t.id === 'climb' ? '<i style="height:4px"></i><i style="height:7px"></i><i style="height:10px"></i><i style="height:13px"></i><i style="height:16px"></i>' : [0, 1, 2, 3, 4].map(k => `<i${k > i ? ' class="off"' : ''}></i>`).join('') }), el('b', {}, t.name), el('small', {}, t.blurb)))),
         el('div.cols', {}, seg('Rounds', 'rounds', LIMITS.rounds), seg('Seconds per round', 'time', LIMITS.time)),
         seg('Frames', 'frames', LIMITS.frames, ['Both kinds', 'Street view only', 'Drone shots only']),
+        toggle('Name-only rounds', 'naming', 'Newer maps have no overhead image yet, so you only name them, for 2,500 points.'),
         el('div.cols', {}, toggle('Rush', 'rush', 'The first lock-in cuts the clock to 15 seconds.'), toggle('Speed bonus', 'speed', 'Up to 500 extra points for fast, accurate pins.')),
         el('details.pool', { open, ontoggle: e => { open = e.target.open; } }, el('summary', {}, `Map pool: ${chosen.size} of ${MAPS.length}`),
           el('fieldset', { disabled: !can }, el('div.pool-tools', {}, el('button.link', { type: 'button', onclick: () => set({ maps: null }) }, 'All maps'), [...new Set(MAPS.map(m => m.mode))].map(mode => el('button.link', { type: 'button', onclick: () => set({ maps: MAPS.filter(m => m.mode === mode).map(m => m.id) }) }, `Only ${mode}`))),
@@ -156,17 +158,21 @@ function dial(total) {
 // ---------- playing ----------
 function round() {
   const v = S.view, n = S.n, clock = dial(S.settings.time * 1000), tier = TIERS.find(t => t.id === v.tier), roster = el('ul.roster');
-  let guess = { map: null, x: null, y: null }, locked = !!mine()?.locked, live = false, mv = null, peeked = false;
+  let guess = { map: null, x: null, y: null }, locked = !!mine()?.locked, live = false, mv = null, peeked = false, pick = null;
   const frame = frameView(v, () => session?.send({ t: 'loaded', n })), veil = el('div.veil', {}, el('p', {}, 'Waiting for everyone to load the frame…')), dock = el('section.dock', { 'aria-label': 'Your guess' }), lock = btn('Pick a map', '.primary.big', () => submit(), { disabled: true });
-  const pool = MAPS.filter(m => !S.settings.maps || S.settings.maps.includes(m.id)), pinEl = () => el('span.pin', { style: `--seat:${SEATS[mine()?.seat ?? 0]}`, html: `<i>${avatarSvg(profile.avatar, { bare: true })}</i>` });
-  const label = () => { $('span', lock).textContent = locked ? 'Locked in' : !guess.map ? 'Pick a map' : guess.x == null ? 'Place your pin' : 'Lock in'; lock.disabled = locked || !live || guess.x == null; dock.classList.toggle('locked', locked); };
+  const naming = !!v.nopin, pool = MAPS.filter(m => (!S.settings.maps || S.settings.maps.includes(m.id)) && (naming || hasOverview(m))), pinEl = () => el('span.pin', { style: `--seat:${SEATS[mine()?.seat ?? 0]}`, html: `<i>${avatarSvg(profile.avatar, { bare: true })}</i>` });
+  const label = () => { $('span', lock).textContent = locked ? 'Locked in' : !guess.map ? 'Pick a map' : !naming && guess.x == null ? 'Place your pin' : 'Lock in'; lock.disabled = locked || !live || !guess.map || (!naming && guess.x == null); dock.classList.toggle('locked', locked); };
   function submit() { if (locked || !live) return; locked = true; sound('lock'); session.send({ t: 'guess', n, ...guess }); label(); }
   function grid() {
     mv?.destroy(); mv = null; guess = { map: null, x: null, y: null };
-    dock.replaceChildren(el('h2', {}, 'Which map is this?'), el('div.maps', {}, pool.map(m => el('button', { type: 'button', onclick: () => choose(m) }, el('img', { src: overview(m, 220), alt: '', loading: 'lazy', class: m.aspect > 1.5 ? 'wide' : null }), el('span', {}, m.name))))); label();
+    const tiles = pool.map(m => el('button', { type: 'button', 'aria-pressed': naming ? 'false' : null, onclick: () => choose(m) }, hasOverview(m) ? el('img', { src: overview(m, 220), alt: '', loading: 'lazy', class: m.aspect > 1.5 ? 'wide' : null }) : el('i.where', {}, m.place), el('span', {}, m.name)));
+    const none = el('p.none', { hidden: true }, 'No map matches that.'), find = el('input.find', { type: 'search', placeholder: 'Find by name, mode or place', 'aria-label': 'Find a map', autocomplete: 'off', oninput: () => { let n = 0; pool.forEach((m, i) => { const ok = fold(`${m.name} ${m.mode} ${m.place}`).includes(fold(find.value.trim())); tiles[i].hidden = !ok; n += ok; }); none.hidden = n > 0; } });
+    pick = m => tiles.forEach((t, i) => t.setAttribute('aria-pressed', String(pool[i] === m)));
+    dock.replaceChildren(el('h2', {}, 'Which map is this?'), naming ? el('p.note', {}, 'Name-only round: just pick the map, no pin.') : '', pool.length > 12 ? find : '', none, el('div.maps', {}, tiles), naming ? lock : ''); label();
   }
   function choose(m) {
     if (locked) return; sound('pin'); guess = { map: m.id, x: null, y: null };
+    if (naming) { pick(m); return label(); }
     const box = el('div'); dock.replaceChildren(el('div.dock-head', {}, el('button.link.back', { type: 'button', onclick: () => { if (!locked) grid(); } }, 'All maps'), el('h2', {}, m.name)), box, lock);
     mv?.destroy(); mv = new MapView(box, { onPin: (x, y) => { if (locked) return; sound('pin'); guess.x = x; guess.y = y; mv.set([{ x, y, el: pinEl() }]); label(); } });
     mv.setImage(overview(m), m.name); mv.stage.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); }); label();
@@ -192,8 +198,9 @@ function round() {
 }
 
 // ---------- reveal ----------
-function verdict(r, map) {
+function verdict(r, map, nopin) {
   if (!r.map) return 'No guess'; if (r.map !== map.id) return `Said ${mapById(r.map)?.name ?? 'another map'}`;
+  if (nopin) return 'Right map';
   if (r.d == null) return 'Right map, no pin'; if (r.d <= 0) return 'Right on the spot'; return `Off by ${Math.max(1, Math.round(r.d * 100))}% of the map`;
 }
 function reveal() {
@@ -201,9 +208,12 @@ function reveal() {
   const my = R.results.find(r => r.id === me), lastRound = S.n >= S.total;
   app.replaceChildren(el('div.reveal', {}, el('section.panel.answer', {}, box),
     el('section.panel.scores', {}, el('small', {}, `Round ${S.n} of ${S.total}. It was`), el('h1', {}, map.name), el('p.where', {}, `${map.mode} · ${map.place}`),
-      el('img.full', { src: safeUrl(R.full), alt: `The full frame from ${map.name}` }),
-      el('ol.results', {}, order.map(p => { const r = R.results.find(r => r.id === p.id); return el('li' + (p.id === me ? '.me' : ''), { style: `--seat:${SEATS[p.seat]}` }, face(p), el('div', {}, el('b', {}, p.name), el('small', {}, r ? verdict(r, map) : 'Just joined')), el('div.pts', {}, el('b', {}, fmt(p.score)), el('small', {}, `+${fmt(r?.total || 0)}`))); })),
+      R.nopin ? null : el('img.full', { src: safeUrl(R.full), alt: `The full frame from ${map.name}` }),
+      el('ol.results', {}, order.map(p => { const r = R.results.find(r => r.id === p.id); return el('li' + (p.id === me ? '.me' : ''), { style: `--seat:${SEATS[p.seat]}` }, face(p), el('div', {}, el('b', {}, p.name), el('small', {}, r ? verdict(r, map, R.nopin) : 'Just joined')), el('div.pts', {}, el('b', {}, fmt(p.score)), el('small', {}, `+${fmt(r?.total || 0)}`))); })),
       el('div.next', {}, session.isHost ? btn(lastRound ? 'See the final result' : 'Next round', '.primary', () => session.next()) : null, next))));
+  const tick = () => { next.textContent = `${lastRound ? 'Final result' : 'Next round'} in ${Math.max(0, Math.ceil((deadline - performance.now()) / 1000))}s`; }; tick(); ticker = setInterval(tick, 250);
+  sound(my?.total > (R.nopin ? 0 : 3000) ? 'win' : 'reveal');
+  if (R.nopin) { box.replaceWith(el('img.whole', { src: safeUrl(R.full), alt: `The full frame from ${map.name}` })); return {}; }
   const mv = new MapView(box), marks = [], lines = [];
   mv.img.addEventListener('load', () => {
     const ax = map.aspect || 1, near = g => R.pins.reduce((a, b) => Math.hypot((a[0] - g.x) * ax, a[1] - g.y) <= Math.hypot((b[0] - g.x) * ax, b[1] - g.y) ? a : b);
@@ -212,8 +222,7 @@ function reveal() {
     for (const r of R.results) { if (r.map !== R.map || r.x == null) continue; const p = S.players.find(p => p.id === r.id); if (!p) continue; const c = SEATS[p.seat]; pts.push([r.x, r.y]); lines.push({ a: [r.x, r.y], b: near(r), color: c }); marks.push({ x: r.x, y: r.y, el: el('span.pin', { style: `--seat:${c}`, html: `<i>${avatarSvg(p.avatar, { bare: true })}</i>` }, el('b', {}, p.name)) }); }
     mv.set(marks, lines); mv.focus(pts);
   }, { once: true });
-  mv.setImage(overview(map), map.name); sound(my?.total > 3000 ? 'win' : 'reveal');
-  const tick = () => { next.textContent = `${lastRound ? 'Final result' : 'Next round'} in ${Math.max(0, Math.ceil((deadline - performance.now()) / 1000))}s`; }; tick(); ticker = setInterval(tick, 250);
+  mv.setImage(overview(map), map.name);
   return { destroy: () => mv.destroy() };
 }
 
@@ -221,7 +230,7 @@ function reveal() {
 function final() {
   const order = [...S.players].sort((a, b) => b.score - a.score), top = order[0]?.score || 1, solo = order.length === 1, tie = !solo && order[1].score === order[0].score;
   sound('win');
-  app.replaceChildren(el('div.final', {}, el('h1', {}, solo ? `${fmt(order[0].score)} points` : tie ? 'It is a tie' : `${order[0].name} wins`), el('p.lead', {}, solo ? `Out of a possible ${fmt(S.total * (S.settings.speed ? 5500 : 5000))}.` : `After ${S.total} rounds.`),
+  app.replaceChildren(el('div.final', {}, el('h1', {}, solo ? `${fmt(order[0].score)} points` : tie ? 'It is a tie' : `${order[0].name} wins`), el('p.lead', {}, solo ? `Out of a possible ${fmt(S.history.reduce((n, h) => n + h.max, 0))}.` : `After ${S.total} rounds.`),
     el('div.podium', {}, order.map((p, i) => el('div.stand' + (p.score === top ? '.first' : ''), { style: `--seat:${SEATS[p.seat]};--h:${(p.score / Math.max(1, top) * 100).toFixed(1)};order:${[2, 1, 3, 4][i]}` }, face(p, 'large'), el('b', {}, p.name), el('div.block', {}, el('strong', {}, fmt(p.score)))))),
     el('div.panel.table', {}, el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Round'), order.map(p => el('th', {}, p.name)))), el('tbody', {}, S.history.map((h, i) => { const best = Math.max(...Object.values(h.scores)); return el('tr', {}, el('th', {}, `${i + 1}. ${mapById(h.map).name}`), order.map(p => el('td' + (h.scores[p.id] === best && best && !solo ? '.best' : ''), {}, h.scores[p.id] == null ? '–' : fmt(h.scores[p.id])))); })))),
     el('div.after', {}, session.isHost ? [btn('Play again', '.primary.big', () => session.start()), btn('Back to the lobby', '', () => session.toLobby())] : el('p.note', {}, 'Waiting for the host to start another match.'), el('button.link', { type: 'button', onclick: () => quit() }, 'Leave'))));
